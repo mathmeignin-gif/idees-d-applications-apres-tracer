@@ -30,6 +30,33 @@ const run = (stores, mode, fn) => new Promise((ok, ko) => {
   tx.onerror = tx.onabort = () => ko(tx.error);
 });
 
+// File d'écriture : une seule à la fois, avec la dernière version de chaque fiche. Rien ne s'accumule quand on tape vite.
+let waiting = new Map(); // 'store/id' → [store, id, fiche ou null pour effacer]
+let writing = null;
+function write(entries) {
+  for (const e of entries) waiting.set(`${e[0]}/${e[1]}`, e);
+  return (writing ??= drain());
+}
+async function drain() {
+  while (waiting.size) {
+    const batch = waiting;
+    waiting = new Map();
+    const commit = () => run(STORES, 'readwrite', (tx) => {
+      for (const [store, id, v] of batch.values()) { if (v) tx.objectStore(store).put(v); else tx.objectStore(store).delete(id); }
+    });
+    try {
+      // iOS peut couper la connexion quand le téléphone se verrouille : on la rouvre et on recommence.
+      await commit().catch(async () => { idb = await open(); await commit(); });
+      state.broken = false;
+    } catch {
+      state.broken = true;
+      waiting = new Map([...batch, ...waiting]); // retenté à la prochaine modification
+      break;
+    }
+  }
+  writing = null;
+}
+
 export async function load() {
   try {
     idb = await open();
@@ -54,12 +81,12 @@ export async function put(store, values, { stamp = true } = {}) {
   const now = Date.now();
   for (const v of list) { if (stamp) v.up = now; place(store, v); }
   saveSettings({ changed: now });
-  if (idb) await run(store, 'readwrite', (tx) => { for (const v of list) tx.objectStore(store).put(v); }).catch(() => { state.broken = true; });
+  await write(list.map((v) => [store, v.id, v]));
 }
 
 export async function remove(store, id) {
   if (store === 'exos') db.exos.delete(id);
   else db[store] = db[store].filter((o) => o.id !== id);
   saveSettings({ changed: Date.now() });
-  if (idb) await run(store, 'readwrite', (tx) => { tx.objectStore(store).delete(id); }).catch(() => { state.broken = true; });
+  await write([[store, id, null]]);
 }

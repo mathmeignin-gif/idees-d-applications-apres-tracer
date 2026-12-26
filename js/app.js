@@ -95,14 +95,16 @@ function clientView() {
   const list = seancesOf(c.id);
   const live = list.find((s) => !s.end);
   const avoid = Object.entries(c.avoid);
+  const last = list.find((s) => s.end);
   return `${head(c.name, 'home')}
     <button class="main" data-act="start">${icon('play')}${live ? 'Reprendre la séance' : 'Commencer la séance'}</button>
+    ${last?.note ? `<div class="last recall"><small>Ta remarque, ${esc(dateText(last))}</small><p>${esc(last.note)}</p></div>` : ''}
     <section class="block"><h2>À éviter</h2>
       ${avoid.length ? `<div class="rows">${avoid.map(([id, why]) => `<div class="row"><button class="pick" data-act="why" data-id="${id}"><span><strong>${esc(exo(id).name)}</strong><small>${esc(why) || 'Ajouter la raison'}</small></span></button><button class="icon-btn" data-act="unavoid" data-id="${id}" aria-label="Retirer ${esc(exo(id).name)} de la liste">${icon('close')}</button></div>`).join('')}</div>` : '<p class="hint">Aucun exercice à éviter pour l’instant.</p>'}
       <button class="plain" data-act="avoid">${icon('plus')}Ajouter un exercice à éviter</button>
     </section>
     <section class="block"><h2>Séances</h2>
-      ${list.filter((s) => s.end).map((s) => `<button class="row solo" data-act="open" data-id="${s.id}"><span><strong>${esc(dateText(s))}</strong><small>${esc(s.items.map((i) => exo(i.exo).name).join(', '))}</small></span>${icon('chevron-right')}</button>`).join('') || '<p class="hint">Les séances terminées s’affichent ici.</p>'}
+      ${list.filter((s) => s.end).map((s) => `<button class="row solo" data-act="open" data-id="${s.id}"><span><strong>${esc(dateText(s))}</strong><small>${esc(s.items.map((i) => exo(i.exo).name).join(', '))}</small>${s.note ? `<small>« ${esc(s.note)} »</small>` : ''}</span>${icon('chevron-right')}</button>`).join('') || '<p class="hint">Les séances terminées s’affichent ici.</p>'}
     </section>
     <div class="stack end"><button class="plain" data-act="rename">${icon('pencil')}Renommer</button><button class="quiet" data-act="del-client">Supprimer ce client</button></div>`;
 }
@@ -153,23 +155,33 @@ function panel(s, c, it) {
     ${edit !== null ? `<div class="two"><button class="plain" data-act="edit-cancel">Annuler</button><button class="plain" data-act="edit-delete">${icon('delete-outline')}Supprimer</button></div>` : ''}
     ${it.sets.length ? `<ol class="done">${it.sets.map((x, i) => `<li><button data-act="edit-set" data-i="${i}" aria-pressed="${edit === i}" aria-label="Corriger la série ${i + 1}"><small>${i + 1}</small>${esc(setText(x, e.unit))}${x.rpe ? `<small>RPE ${x.rpe}</small>` : ''}</button></li>`).join('')}</ol>` : ''}
     <button class="plain" data-act="next">Exercice suivant${icon('chevron-right')}</button>
-    <label class="field"><span class="sr">Remarque</span><input data-change="note" value="${esc(it.note)}" maxlength="500" placeholder="Remarque pour la prochaine fois" autocomplete="off" enterkeyhint="done"></label>
+    <label class="field"><span class="sr">Remarque</span><input data-save="note" value="${esc(it.note)}" maxlength="500" placeholder="Remarque pour la prochaine fois" autocomplete="off" enterkeyhint="done"></label>
+    <small class="saved" data-saved="note" role="status"></small>
     <div class="links">${it.exo in c.avoid ? '' : `<button class="link" data-act="avoid-this">À éviter la prochaine fois</button>`}${it.sets.length ? '' : `<button class="link" data-act="drop">Retirer de la séance</button>`}</div>
   </section>`;
 }
 
+const autoRecap = (s) => core.recap(s, { clientName: client(s.client).name, exos: db.exos, seances: db.seances });
 function done() {
   const s = seance();
   const c = client(s.client);
+  const auto = autoRecap(s);
   return `${head(c.name, 'to-client')}
     <label class="date"><span>${esc(dateText(s, true))}</span><input type="date" data-change="date" value="${s.date}" aria-label="Changer la date"></label>
     <section class="block"><div class="rows">${s.items.map((i) => {
       const up = core.progress(i, core.lastPerf(pastOf(s, i.exo))?.item, exo(i.exo).unit);
       return `<div class="row"><span><strong>${esc(exo(i.exo).name)}</strong>${chips(i.sets, exo(i.exo).unit)}${i.note ? `<small>« ${esc(i.note)} »</small>` : ''}</span>${up ? `<em class="up">${esc(up)}</em>` : ''}</div>`;
     }).join('')}</div></section>
+    <section class="block"><h2>Ma remarque</h2>
+      <p class="hint">Pour toi seulement. Elle s’affichera avant la prochaine séance avec ${esc(c.name)}.</p>
+      <textarea data-save="seance" rows="3" maxlength="2000" aria-label="Ma remarque sur la séance" placeholder="Fatigue, douleurs, à prévoir la prochaine fois…">${esc(s.note)}</textarea>
+      <small class="saved" data-saved="seance" role="status"></small></section>
     <section class="block"><h2>Résumé pour ${esc(c.name)}</h2>
       <p class="hint">Tes remarques et le RPE n’y sont pas. Tu peux modifier le texte avant de l’envoyer.</p>
-      <textarea id="recap" rows="9" aria-label="Résumé à envoyer">${esc(core.recap(s, { clientName: c.name, exos: db.exos, seances: db.seances }))}</textarea>
+      ${s.msg && s.auto !== auto ? `<p class="stop">${icon('alert')}<span>La séance a changé depuis que tu as écrit ce texte : relis-le avant de l’envoyer.</span></p>` : ''}
+      <textarea id="recap" data-save="recap" rows="9" maxlength="5000" aria-label="Résumé à envoyer">${esc(s.msg || auto)}</textarea>
+      <small class="saved" data-saved="recap" role="status"></small>
+      <button class="link" data-act="auto-recap" ${s.msg ? '' : 'hidden'}>Revenir au résumé automatique</button>
       <button class="main" data-act="send">${icon('export-variant')}Envoyer</button></section>
     <div class="stack end"><button class="plain" data-act="redo">${icon('refresh')}Refaire cette séance</button><button class="plain" data-act="fix">${icon('pencil')}Corriger</button><button class="quiet" data-act="del-seance">Supprimer cette séance</button></div>`;
 }
@@ -316,6 +328,27 @@ document.addEventListener('visibilitychange', () => {
 /* ---------- Séance ---------- */
 const item = () => seance().items[cur];
 const save = () => put('seances', seance());
+// Chaque lettre est enregistrée : sur iPhone, toucher un bouton ne fait pas toujours quitter le champ.
+let savedTimer;
+async function keep(t) {
+  const s = seance();
+  const kind = t.dataset.save;
+  const v = t.value.trim();
+  if (kind === 'note') item().note = v;
+  if (kind === 'seance') s.note = v;
+  if (kind === 'recap') {
+    const auto = autoRecap(s);
+    const own = !!v && v !== auto;
+    Object.assign(s, { msg: own ? v : '', auto: own ? auto : '' });
+    $('[data-act="auto-recap"]').hidden = !own;
+  }
+  const tag = $(`[data-saved="${kind}"]`);
+  tag.textContent = 'Enregistrement…';
+  clearTimeout(savedTimer);
+  await save();
+  clearTimeout(savedTimer);
+  savedTimer = setTimeout(() => { tag.textContent = state.broken ? 'Pas enregistré. Ferme l’appli puis rouvre-la depuis son icône.' : 'Enregistré'; }, 250);
+}
 function select(n) {
   cur = n;
   edit = null;
@@ -532,6 +565,12 @@ const ACTS = {
     }
     try { await navigator.clipboard.writeText(text); toast('Résumé copié : colle-le dans ta conversation'); } catch { $('#recap').select(); toast('Copie le texte sélectionné'); }
   },
+  async 'auto-recap'() {
+    if (!(await ask({ title: 'Revenir au résumé automatique ?', text: 'Le texte que tu as écrit sera effacé.', buttons: [['ok', 'Effacer mon texte', 'main']] }))) return;
+    Object.assign(seance(), { msg: '', auto: '' });
+    await save();
+    render();
+  },
   async 'del-seance'() {
     if (!(await ask({ title: 'Supprimer cette séance ?', text: dateText(seance(), true), buttons: [['ok', 'Supprimer', 'main']] }))) return;
     await remove('seances', at.seance);
@@ -604,6 +643,7 @@ document.addEventListener('click', (ev) => {
   if (b) ACTS[b.dataset.act](b.dataset);
 });
 document.addEventListener('input', ({ target: t }) => {
+  if (t.dataset.save) keep(t);
   if (t.dataset.input === 'filter') { filter = t.value; $('#list').innerHTML = exoList(); }
   if (t.dataset.input === 'pick' && picking) { picking.query = t.value; paintPicks(); }
   if (t.dataset.input === 'k' || t.dataset.input === 'r') {
@@ -619,7 +659,6 @@ document.addEventListener('focusin', ({ target: t }) => { if (t.id === 'k' || t.
 document.addEventListener('focusout', ({ target: t }) => { if (t.id === 'k' || t.id === 'r') paintDraft(); });
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.matches('#view input')) ev.target.blur(); });
 document.addEventListener('change', async ({ target: t }) => {
-  if (t.dataset.change === 'note') { item().note = t.value.trim(); await save(); }
   if (t.dataset.change === 'date' && t.value) { Object.assign(seance(), { date: t.value, undated: false }); await save(); render(); }
   if (t.dataset.change === 'import' && t.files[0]) { const f = t.files[0]; t.value = ''; await importFile(f); }
 });

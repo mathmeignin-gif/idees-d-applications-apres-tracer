@@ -114,6 +114,9 @@ small { font-size: 13px; color: var(--soft); }
 .opts button { min-height: 44px; border: 1px solid var(--line); font-weight: 700; }
 [aria-pressed=true] { background: var(--ink) !important; color: var(--bg) !important; }
 [aria-pressed=true] small { color: inherit; }
+.saved { display: block; min-height: 20px; margin-top: 4px; color: var(--soft); font-size: 13px; }
+.recall { margin-top: 12px; padding-bottom: 10px; }
+.recall p { white-space: pre-line; }
 .links { display: flex; justify-content: space-between; gap: 16px; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .done { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }

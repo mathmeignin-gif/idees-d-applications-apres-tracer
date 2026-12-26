@@ -147,6 +147,7 @@ export function readBackup(raw) {
       if (!/^\d{4}-\d\d-\d\d$/.test(s.date)) throw new Error('fichier abîmé');
       return {
         id: ident(s.id), client: ident(s.client), date: s.date, undated: s.undated === true, start: number(s.start), end: number(s.end), up: number(s.up) ?? 0,
+        note: text(s.note, 2000), msg: text(s.msg, 5000), auto: text(s.auto, 9000), // remarque du coach, résumé réécrit, et le résumé automatique qu'il remplace
         items: (s.items ?? []).map((i) => ({
           exo: ident(i.exo), note: text(i.note),
           sets: (i.sets ?? []).map((x) => ({ r: number(x.r), x: number(x.x) ?? 0, k: number(x.k), rpe: number(x.rpe), t: number(x.t) })),

@@ -19,6 +19,11 @@ const FILE = { app: 'seance', v: 1, exos: [], clients: [{ id: 'c-zoe', name: 'Zo
 try {
   const ctx = await browser.newContext({ ...iphone, viewport: { width: 390, height: 797 }, locale: 'fr-FR', acceptDownloads: true });
   const page = await ctx.newPage();
+  await page.addInitScript(() => {
+    const open = indexedDB.open.bind(indexedDB);
+    window.links = [];
+    indexedDB.open = (...a) => { const r = open(...a); r.addEventListener('success', () => window.links.push(r.result)); return r; };
+  });
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   const act = (name, more = '') => page.locator(`[data-act="${name}"]${more}`).first();
@@ -87,8 +92,8 @@ try {
   await act('edit-set', '[data-i="2"]').click();
   await act('edit-delete').click();
   await series(2);
-  await page.fill('[data-change=note]', 'Bien mieux');
-  await page.locator('[data-change=note]').blur();
+  await page.fill('[data-save=note]', 'Bien mieux');
+  await see('Enregistré');
   await wide();
 
   // Pas de charge, puis ajout à la liste « à éviter » en pleine séance
@@ -105,7 +110,7 @@ try {
   await see('Séance en cours');
   await act('resume').click();
   await see('14+2 × 42,5 kg');
-  await holds('[data-change=note]', 'Bien mieux');
+  await holds('[data-save=note]', 'Bien mieux');
   assert.equal(await page.locator('#rest').getAttribute('data-mode'), 'on', 'le repos continue après un redémarrage');
 
   // Nouvel exercice, au poids du corps, puis retour au premier (superset)
@@ -126,13 +131,43 @@ try {
   await act('rest-stop').click();
   await see('Lancer le repos');
 
-  // Résumé : ni remarque ni RPE
-  await act('finish').click();
+  // Résumé : ni remarque ni RPE. Comme sur iPhone, « Terminer » est touché sans que le champ perde le curseur.
+  const iosTap = (name) => page.evaluate((n) => document.querySelector(`[data-act="${n}"]`).click(), name);
+  await page.locator('[data-save=note]').press('End');
+  await page.locator('[data-save=note]').pressSequentially(' au tempo');
+  await iosTap('finish');
+  await see('Bien mieux au tempo');
   await see('Bien mieux');
   const recap = (await page.inputValue('#recap')).replace(/[\u00a0\u202f]/g, ' ');
   assert.match(recap, /-> Presse inclinée : 18 reps à 22,5 kg, 14\+2 reps à 42,5 kg/);
   assert.match(recap, /-> Gainage oblique : 10 reps au poids du corps/);
   assert.ok(!/Bien mieux|RPE/.test(recap));
+  await wide();
+
+  // Téléphone verrouillé : iOS coupe le stockage, l'appli doit s'en remettre
+  await page.evaluate(() => window.links.forEach((l) => l.close()));
+
+  // Remarque de fin de séance et résumé réécrit : gardés après une fermeture brutale
+  await page.locator('[data-save=seance]').pressSequentially('Fatigué <i>ce soir</i>');
+  await see('Enregistré');
+  await page.fill('#recap', 'Super séance Zoé');
+  await iosTap('to-client');
+  await see('Fatigué <i>ce soir</i>');
+  await page.reload();
+  await act('client').click();
+  await see('Ta remarque');
+  await act('open').click();
+  await holds('[data-save=seance]', 'Fatigué <i>ce soir</i>');
+  await holds('#recap', 'Super séance Zoé');
+  await act('fix').click();
+  await act('validate').click();
+  await act('finish').click();
+  await see('La séance a changé');
+  await act('auto-recap').click();
+  await page.locator('#ask .main').click();
+  await page.waitForFunction(() => document.querySelector('#recap').value.startsWith('Séance du'));
+  assert.ok(!(await page.inputValue('#recap')).includes('Fatigué'));
+  await holds('[data-save=seance]', 'Fatigué <i>ce soir</i>');
   await wide();
 
   // Refaire la séance, puis l'abandonner vide
@@ -158,6 +193,7 @@ try {
   await see('Importé : 1 client, 2 séances');
   await act('client').click();
   await see('Gainage oblique');
+  await see('Fatigué <i>ce soir</i>');
 
   // Exercices : recherche et regroupement d'un doublon
   await page.locator('[data-go=exos]').click();
@@ -226,9 +262,12 @@ try {
     await p.waitForTimeout(520);
     await tap('validate');
     await tap('finish');
+    await p.locator('[data-save=seance]').pressSequentially('Un peu fatigué, cervicales ok. Prévoir plus de tempo sur le tirage.');
     await shot('10-fin');
     await p.evaluate(() => { document.querySelector('#view').scrollTop = 9999; });
     await shot('11-resume');
+    await tap('to-client');
+    await shot('11b-client');
     await p.locator('[data-go=exos]').click();
     await shot('12-exos');
     await tap('exo');

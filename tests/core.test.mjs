@@ -56,6 +56,7 @@ test('progrès : charge, puis reps à charge égale, jamais de recul', () => {
 test('résumé client : regroupe les séries et ne montre ni remarque ni RPE', () => {
   const s = ses('b', '2026-12-28', [['leg-extension', [set(15, 27.5), set(15, 27.5), set(12, 30)], 'secret du coach'], ['crunch', [set(20, 0)]], ['presse', []]]);
   s.items[0].sets[0].rpe = 9;
+  s.note = 'remarque du coach';
   const prev = ses('a', '2026-12-10', [['leg-extension', [set(15, 27.5)]]]);
   assert.equal(nbsp(core.recap(s, { clientName: 'Zoé', exos, seances: [prev, s] })),
     'Séance du lundi 28 décembre\n\n-> Leg extension : 2 × 15 reps à 27,5 kg, 12 reps à 30 kg (+2,5 kg par rapport à la dernière fois)\n-> Crunch au sol : 20 reps au poids du corps\n\nBravo Zoé !');
@@ -87,7 +88,7 @@ test('réunir deux exercices : séances, alertes et réglages suivent', () => {
 });
 
 test('sauvegarde : aller-retour fidèle, et l’import n’efface rien de plus récent', () => {
-  const db = { clients: [{ id: 'c1', name: 'Zoé', avoid: { presse: 'genou' }, tune: { presse: 'siège 3' }, up: 5 }], exos, seances: [{ ...ses('s1', '2026-12-01', [['presse', [set(10, 20, 2)], 'note']]), undated: false }] };
+  const db = { clients: [{ id: 'c1', name: 'Zoé', avoid: { presse: 'genou' }, tune: { presse: 'siège 3' }, up: 5 }], exos, seances: [{ ...ses('s1', '2026-12-01', [['presse', [set(10, 20, 2)], 'note']]), undated: false, note: 'fatigué', msg: 'mon texte', auto: 'texte auto' }] };
   const file = core.readBackup(JSON.stringify(core.backup(db)));
   assert.deepEqual(file.clients, db.clients);
   assert.deepEqual(file.seances, db.seances);
