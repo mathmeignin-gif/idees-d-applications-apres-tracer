@@ -88,13 +88,16 @@ test('réunir deux exercices : séances, alertes et réglages suivent', () => {
 });
 
 test('sauvegarde : aller-retour fidèle, et l’import n’efface rien de plus récent', () => {
-  const db = { clients: [{ id: 'c1', name: 'Zoé', avoid: { presse: 'genou' }, tune: { presse: 'siège 3' }, up: 5 }], exos, seances: [{ ...ses('s1', '2026-12-01', [['presse', [set(10, 20, 2)], 'note']]), undated: false, note: 'fatigué', msg: 'mon texte', auto: 'texte auto' }] };
+  const db = { clients: [{ id: 'c1', name: 'Zoé', avoid: { presse: 'genou' }, tune: { presse: 'siège 3' }, up: 5 }], exos, seances: [{ ...ses('s1', '2026-12-01', [['presse', [set(10, 20, 2)], 'note']]), undated: false, note: 'fatigué', msg: 'mon texte', auto: 'texte auto' }],
+    modeles: [{ id: 'm1', name: 'Full body A', up: 3, items: [{ exo: 'presse', plan: '3 × 12' }, { exo: 'crunch', plan: '' }] }] };
+  db.seances[0].items[0].plan = '3 × 10';
   const file = core.readBackup(JSON.stringify(core.backup(db)));
   assert.deepEqual(file.clients, db.clients);
   assert.deepEqual(file.seances, db.seances);
   assert.deepEqual(file.exos, SEED);
+  assert.deepEqual(file.modeles, db.modeles);
   const empty = core.planImport({ clients: [], exos, seances: [] }, file);
-  assert.deepEqual([empty.clients.length, empty.exos.length, empty.seances.length], [1, 0, 1]);
+  assert.deepEqual([empty.clients.length, empty.exos.length, empty.seances.length, empty.modeles.length], [1, 0, 1, 1]);
   const newer = core.planImport({ clients: [{ ...db.clients[0], name: 'Zoé B', up: 9 }], exos, seances: db.seances }, file);
   assert.deepEqual([newer.clients.length, newer.seances.length], [0, 0]);
 });
@@ -115,4 +118,20 @@ test('import : refuse un autre fichier ou un fichier abîmé', () => {
   assert.throws(() => core.readBackup(bad([], [{ id: '"><img src=x>', name: 'x' }])), /abîmé/);
   const ok = core.readBackup(bad([{ id: 's', client: 'c', date: '2026-01-01', items: [{ exo: 'x', sets: [{ r: '<b>', k: -4 }] }] }]));
   assert.deepEqual(ok.seances[0].items[0].sets[0], { r: null, x: 0, k: null, rpe: null, t: null });
+});
+
+test('consigne tirée d’une séance : séries et reps, jamais la charge', () => {
+  assert.equal(core.planText([set(12, 40), set(12, 45), set(12, 50)]), '3 × 12');
+  assert.equal(core.planText([set(20, 40), set(15, 45), set(null, 50)]), '3 × 15-20');
+  assert.equal(core.planText([set(45, 0), set(45, 0)], 'sec'), '2 × 45 s');
+  assert.equal(core.planText([set(null, 0)]), '');
+  assert.equal(core.planText([]), '');
+});
+
+test('séances types : suivent un exercice réuni, et une vieille sauvegarde sans elles s’importe', () => {
+  const two = new Map([['a', { id: 'a', name: 'A', alias: [] }], ['b', { id: 'b', name: 'B', alias: [] }]]);
+  const modeles = [{ id: 'm', name: 'M', items: [{ exo: 'a', plan: '3 × 8' }, { exo: 'b', plan: '' }, { exo: 'c', plan: '' }] }, { id: 'n', name: 'N', items: [{ exo: 'c', plan: '' }] }];
+  const m = core.mergeExos({ clients: [], seances: [], exos: two, modeles }, 'a', 'b');
+  assert.deepEqual(m.modeles.map((x) => [x.id, x.items]), [['m', [{ exo: 'b', plan: '3 × 8' }, { exo: 'c', plan: '' }]]]);
+  assert.deepEqual(core.readBackup('{"app":"seance","clients":[],"exos":[],"seances":[]}').modeles, []);
 });

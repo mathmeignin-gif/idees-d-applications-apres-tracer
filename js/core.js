@@ -32,6 +32,14 @@ function plainSet(s, unit) {
   return `${amount} à ${num(s.k)} kg`;
 }
 
+// Consigne tirée d'une séance déjà faite, pour en créer une séance type : « 3 × 12-20 ». Les charges dépendent du client, elles n'y sont pas.
+export function planText(sets, unit = 'reps') {
+  const r = sets.map((s) => s.r).filter((v) => v !== null && v !== undefined);
+  if (!r.length) return '';
+  const [min, max] = [Math.min(...r), Math.max(...r)];
+  return `${sets.length} × ${min === max ? min : `${min}-${max}`}${{ sec: ' s', ar: max > 1 ? ' allers-retours' : ' aller-retour' }[unit] ?? ''}`;
+}
+
 export const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.start ?? 0) - (b.start ?? 0));
 
 /* ---------- Ce que le client a déjà fait ---------- */
@@ -99,7 +107,7 @@ export function search(list, query) {
 }
 
 // Réunit deux exercices qui n'en font qu'un. Renvoie seulement les fiches à réenregistrer.
-export function mergeExos({ clients, seances, exos }, from, into) {
+export function mergeExos({ clients, seances, exos, modeles = [] }, from, into) {
   const a = exos.get(from);
   const b = exos.get(into);
   const target = { ...b, alias: [...new Set([...(b.alias ?? []), a.name, ...(a.alias ?? [])])], merged: [...new Set([...(b.merged ?? []), from, ...(a.merged ?? [])])] };
@@ -112,20 +120,22 @@ export function mergeExos({ clients, seances, exos }, from, into) {
     exo: target,
     clients: clients.filter((c) => from in (c.avoid ?? {}) || from in (c.tune ?? {})).map((c) => ({ ...c, avoid: swap(c.avoid), tune: swap(c.tune) })),
     seances: seances.filter((s) => s.items.some((i) => i.exo === from)).map((s) => ({ ...s, items: joinItems(s.items.map((i) => (i.exo === from ? { ...i, exo: into } : i))) })),
+    modeles: modeles.filter((m) => m.items.some((i) => i.exo === from)).map((m) => ({ ...m, items: once(m.items.map((i) => (i.exo === from ? { ...i, exo: into } : i))) })),
   };
 }
+const once = (items) => items.filter((i, n) => items.findIndex((o) => o.exo === i.exo) === n);
 function joinItems(items) {
   const out = [];
   for (const i of items) {
     const same = out.find((o) => o.exo === i.exo);
     if (!same) out.push({ ...i });
-    else Object.assign(same, { sets: [...same.sets, ...i.sets], note: [same.note, i.note].filter(Boolean).join(' / ') });
+    else Object.assign(same, { sets: [...same.sets, ...i.sets], note: [same.note, i.note].filter(Boolean).join(' / '), plan: same.plan || i.plan || '' });
   }
   return out;
 }
 
 /* ---------- Sauvegarde ---------- */
-export const backup = ({ clients, exos, seances }) => ({ app: 'seance', v: 1, date: new Date().toISOString(), clients, exos: [...exos.values()], seances });
+export const backup = ({ clients, exos, seances, modeles = [] }) => ({ app: 'seance', v: 1, date: new Date().toISOString(), clients, exos: [...exos.values()], seances, modeles });
 
 const text = (v, max = 500) => (typeof v === 'string' ? v.slice(0, max) : '');
 const number = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
@@ -149,11 +159,16 @@ export function readBackup(raw) {
         id: ident(s.id), client: ident(s.client), date: s.date, undated: s.undated === true, start: number(s.start), end: number(s.end), up: number(s.up) ?? 0,
         note: text(s.note, 2000), msg: text(s.msg, 5000), auto: text(s.auto, 9000), // remarque du coach, résumé réécrit, et le résumé automatique qu'il remplace
         items: (s.items ?? []).map((i) => ({
-          exo: ident(i.exo), note: text(i.note),
+          exo: ident(i.exo), note: text(i.note), plan: text(i.plan, 200),
           sets: (i.sets ?? []).map((x) => ({ r: number(x.r), x: number(x.x) ?? 0, k: number(x.k), rpe: number(x.rpe), t: number(x.t) })),
         })),
       };
     }),
+    // Absentes des sauvegardes d'avant les séances types.
+    modeles: (Array.isArray(d.modeles) ? d.modeles : []).map((m) => ({
+      id: ident(m.id), name: text(m.name, 80) || 'Séance type', up: number(m.up) ?? 0,
+      items: (m.items ?? []).map((i) => ({ exo: ident(i.exo), plan: text(i.plan, 200) })),
+    })),
   };
 }
 
@@ -167,5 +182,6 @@ export function planImport(db, file) {
     clients: file.clients.filter((c) => newer(db.clients, c)).map((c) => ({ ...c, avoid: keys(c.avoid), tune: keys(c.tune) })),
     exos: file.exos.filter((e) => !merged.has(e.id) && newer([...db.exos.values()], e)),
     seances: file.seances.filter((s) => newer(db.seances, s)).map((s) => ({ ...s, items: joinItems(s.items.map((i) => ({ ...i, exo: real(i.exo) }))) })),
+    modeles: (file.modeles ?? []).filter((m) => newer(db.modeles ?? [], m)).map((m) => ({ ...m, items: once(m.items.map((i) => ({ ...i, exo: real(i.exo) }))) })),
   };
 }

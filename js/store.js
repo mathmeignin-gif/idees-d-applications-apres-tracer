@@ -12,15 +12,16 @@ export function saveSettings(patch) {
 }
 
 // Tout est gardé en mémoire et chaque fiche modifiée est réenregistrée aussitôt.
-export const db = { clients: [], exos: new Map(), seances: [] };
+export const db = { clients: [], exos: new Map(), seances: [], modeles: [] };
 export const state = { broken: false };
-const STORES = ['clients', 'exos', 'seances'];
+const STORES = ['clients', 'exos', 'seances', 'modeles'];
 
 let idb = null;
 const open = () => new Promise((ok, ko) => {
-  const r = indexedDB.open('seance', 1);
-  r.onupgradeneeded = () => STORES.forEach((s) => r.result.createObjectStore(s, { keyPath: 'id' }));
-  r.onsuccess = () => ok(r.result);
+  const r = indexedDB.open('seance', 2);
+  // Version 2 : ajoute les séances types, sans toucher au reste.
+  r.onupgradeneeded = () => STORES.filter((s) => !r.result.objectStoreNames.contains(s)).forEach((s) => r.result.createObjectStore(s, { keyPath: 'id' }));
+  r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); ok(r.result); };
   r.onerror = () => ko(r.error);
 });
 const run = (stores, mode, fn) => new Promise((ok, ko) => {
@@ -60,8 +61,8 @@ async function drain() {
 export async function load() {
   try {
     idb = await open();
-    const [clients, exos, seances] = (await run(STORES, 'readonly', (tx) => STORES.map((s) => tx.objectStore(s).getAll()))).map((r) => r.result);
-    Object.assign(db, { clients, seances, exos: new Map(exos.map((e) => [e.id, e])) });
+    const [clients, exos, seances, modeles] = (await run(STORES, 'readonly', (tx) => STORES.map((s) => tx.objectStore(s).getAll()))).map((r) => r.result);
+    Object.assign(db, { clients, seances, modeles, exos: new Map(exos.map((e) => [e.id, e])) });
   } catch { state.broken = true; }
   const gone = new Set([...db.exos.values()].flatMap((e) => e.merged ?? []));
   for (const e of SEED) if (!db.exos.has(e.id) && !gone.has(e.id)) db.exos.set(e.id, { ...e });

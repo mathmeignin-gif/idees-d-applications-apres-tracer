@@ -10,7 +10,7 @@ const icon = (name) => `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${I
 const plural = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
 
 const STEPS = [1, 1.25, 2, 2.5, 4, 5, 10];
-const at = { view: 'home', client: null, seance: null, exo: null };
+const at = { view: 'home', client: null, seance: null, exo: null, modele: null };
 let cur = 0; // exercice affiché pendant la séance
 let edit = null; // série en cours de correction
 let draft = { r: 10, x: 0, k: 0, rpe: null };
@@ -19,6 +19,7 @@ let filter = '';
 
 const client = (id = at.client) => db.clients.find((c) => c.id === id);
 const seance = (id = at.seance) => db.seances.find((s) => s.id === id);
+const modele = (id = at.modele) => db.modeles.find((m) => m.id === id);
 const exo = (id) => db.exos.get(id) ?? { id, name: 'Exercice supprimé', unit: 'reps', step: 2.5 };
 const seancesOf = (id) => db.seances.filter((s) => s.client === id).sort((a, b) => core.byDate(b, a));
 const pastOf = (s, exoId) => core.past(db.seances, s.client, exoId, s);
@@ -50,7 +51,7 @@ function ask({ title, text = '', input = null, buttons = [['ok', 'Valider', 'mai
 }
 
 /* ---------- Navigation ---------- */
-const TAB = { home: 'home', client: 'home', live: null, done: 'home', exos: 'exos', exo: 'exos', settings: 'settings' };
+const TAB = { home: 'home', client: 'home', live: null, done: 'home', modeles: 'modeles', modele: 'modeles', exos: 'exos', exo: 'exos', settings: 'settings' };
 function go(view, params = {}) {
   Object.assign(at, params, { view });
   $('#toast').classList.remove('show');
@@ -71,7 +72,7 @@ function render() {
 const head = (title, back, extra = '') => `<header class="head"><button class="icon-btn" data-act="${back}" aria-label="Retour">${icon('chevron-left')}</button><h1>${esc(title)}</h1>${extra}</header>`;
 
 /* ---------- Écrans ---------- */
-const VIEWS = { home, client: clientView, live, done, exos, exo: exoView, settings: settingsView };
+const VIEWS = { home, client: clientView, live, done, modeles: modelesView, modele: modeleView, exos, exo: exoView, settings: settingsView };
 
 function home() {
   const live = db.seances.filter((s) => !s.end).sort((a, b) => core.byDate(b, a));
@@ -98,6 +99,7 @@ function clientView() {
   const last = list.find((s) => s.end);
   return `${head(c.name, 'home')}
     <button class="main" data-act="start">${icon('play')}${live ? 'Reprendre la séance' : 'Commencer la séance'}</button>
+    <button class="plain wide under" data-act="use-modele">${icon('clipboard-text')}${live ? 'Ajouter une séance type' : 'Partir d’une séance type'}</button>
     ${last?.note ? `<div class="last recall"><small>Ta remarque, ${esc(dateText(last))}</small><p>${esc(last.note)}</p></div>` : ''}
     <section class="block"><h2>À éviter</h2>
       ${avoid.length ? `<div class="rows">${avoid.map(([id, why]) => `<div class="row"><button class="pick" data-act="why" data-id="${id}"><span><strong>${esc(exo(id).name)}</strong><small>${esc(why) || 'Ajouter la raison'}</small></span></button><button class="icon-btn" data-act="unavoid" data-id="${id}" aria-label="Retirer ${esc(exo(id).name)} de la liste">${icon('close')}</button></div>`).join('')}</div>` : '<p class="hint">Aucun exercice à éviter pour l’instant.</p>'}
@@ -120,8 +122,8 @@ function live() {
   const it = s.items[cur];
   const others = s.items.map((i, n) => ({ i, n })).filter(({ n }) => n !== cur);
   return `<header class="head live-head"><button class="icon-btn" data-act="leave" aria-label="Retour">${icon('chevron-left')}</button><h1>${esc(c.name)}<small id="clock">${esc(s.end ? dateText(s) : clock(s))}</small></h1><button class="plain" data-act="finish">Terminer</button></header>
-    ${it ? panel(s, c, it) : `<button class="main" data-act="next">${icon('plus')}Choisir un exercice</button>`}
-    ${others.length ? `<section class="block"><h2>Dans cette séance</h2><div class="rows">${others.map(({ i, n }) => `<button class="row" data-act="switch" data-n="${n}"><span><strong>${esc(exo(i.exo).name)}</strong>${i.sets.length ? chips(i.sets, exo(i.exo).unit) : '<small>À faire</small>'}</span>${i.exo in c.avoid ? `<em class="tag">À éviter</em>` : icon('chevron-right')}</button>`).join('')}</div></section>` : ''}`;
+    ${it ? panel(s, c, it) : `<button class="main" data-act="next">${icon('plus')}Choisir un exercice</button><button class="plain wide under" data-act="use-modele">${icon('clipboard-text')}Partir d’une séance type</button>`}
+    ${others.length ? `<section class="block"><h2>Dans cette séance</h2><div class="rows">${others.map(({ i, n }) => `<button class="row" data-act="switch" data-n="${n}"><span><strong>${esc(exo(i.exo).name)}</strong>${i.sets.length ? chips(i.sets, exo(i.exo).unit) : `<small>À faire${i.plan ? ` : ${esc(i.plan)}` : ''}</small>`}</span>${i.exo in c.avoid ? `<em class="tag">À éviter</em>` : icon('chevron-right')}</button>`).join('')}</div></section>` : ''}`;
 }
 
 const loadText = () => (draft.k ? num(draft.k) : 'PDC');
@@ -136,6 +138,7 @@ function panel(s, c, it) {
   const n = edit ?? it.sets.length;
   return `<section class="panel">
     <h2 class="exo">${esc(e.name)}</h2>
+    ${it.plan ? `<p class="plan"><b>Prévu :</b> ${esc(it.plan)}</p>` : ''}
     ${it.exo in c.avoid ? `<p class="stop">${icon('alert')}<span><b>À éviter pour ${esc(c.name)}.</b> ${esc(c.avoid[it.exo])}</span></p>` : ''}
     <div class="last">${last ? `<small>Dernière fois, ${esc(dateText(last.seance))}</small>${chips(last.item.sets, e.unit)}` : `<small>Première fois avec ${esc(c.name)}</small>`}
       ${note ? `<p>« ${esc(note.item.note)} »${note.seance === last?.seance ? '' : ` <small>(${esc(dateText(note.seance))})</small>`}</p>` : ''}
@@ -183,7 +186,34 @@ function done() {
       <small class="saved" data-saved="recap" role="status"></small>
       <button class="link" data-act="auto-recap" ${s.msg ? '' : 'hidden'}>Revenir au résumé automatique</button>
       <button class="main" data-act="send">${icon('export-variant')}Envoyer</button></section>
-    <div class="stack end"><button class="plain" data-act="redo">${icon('refresh')}Refaire cette séance</button><button class="plain" data-act="fix">${icon('pencil')}Corriger</button><button class="quiet" data-act="del-seance">Supprimer cette séance</button></div>`;
+    <div class="stack end"><button class="plain" data-act="redo">${icon('refresh')}Refaire cette séance</button><button class="plain" data-act="to-modele">${icon('clipboard-text')}En faire une séance type</button><button class="plain" data-act="fix">${icon('pencil')}Corriger</button><button class="quiet" data-act="del-seance">Supprimer cette séance</button></div>`;
+}
+
+const exoNames = (items) => items.map((i) => exo(i.exo).name).join(', ');
+const modeleRows = (act) => `<div class="rows">${[...db.modeles].sort((a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true })).map((m) => `<button class="row" data-act="${act}" data-id="${m.id}"><span><strong>${esc(m.name)}</strong><small>${esc(exoNames(m.items)) || 'Aucun exercice pour l’instant'}</small></span>${icon('chevron-right')}</button>`).join('')}</div>`;
+function modelesView() {
+  const some = db.modeles.length;
+  return `<h1>Séances types</h1>
+    ${some ? modeleRows('modele') : `<div class="empty"><p>Prépare ici les séances que tu refais souvent. Ensuite, ouvre un client et touche « Partir d’une séance type ».</p></div>`}
+    <div class="stack"><button class="${some ? 'plain' : 'main'}" data-act="new-modele">${icon('plus')}Nouvelle séance type</button></div>
+    <p class="hint under">Tu peux aussi partir d’une séance déjà faite : ouvre-la depuis la fiche du client, puis touche « En faire une séance type ».</p>`;
+}
+function modeleView() {
+  const m = modele();
+  const last = m.items.length - 1;
+  return `${head(m.name, 'modeles')}
+    ${m.items.map((i, n) => {
+      const name = esc(exo(i.exo).name);
+      return `<div class="card"><div><strong>${name}</strong>
+        <button class="icon-btn" data-act="move" data-n="${n}" data-d="-1" aria-label="Monter ${name}" ${n ? '' : 'disabled'}>${icon('arrow-up')}</button>
+        <button class="icon-btn" data-act="move" data-n="${n}" data-d="1" aria-label="Descendre ${name}" ${n < last ? '' : 'disabled'}>${icon('arrow-down')}</button>
+        <button class="icon-btn" data-act="pull" data-n="${n}" aria-label="Retirer ${name}">${icon('close')}</button></div>
+        <label class="field"><span class="sr">Consigne pour ${name}</span><input data-save="plan" data-n="${n}" value="${esc(i.plan)}" maxlength="200" placeholder="Consigne : 3 × 12, tempo lent…" autocomplete="off" enterkeyhint="done"></label></div>`;
+    }).join('') || '<p class="hint">Ajoute les exercices dans l’ordre de la séance.</p>'}
+    ${m.items.length ? '<small class="saved" data-saved="plan" role="status"></small>' : ''}
+    <button class="${m.items.length ? 'plain' : 'main under'} wide" data-act="fill-modele">${icon('plus')}Ajouter des exercices</button>
+    ${m.items.length ? '<p class="hint under">Les charges se remplissent toutes seules avec la dernière séance de chaque client.</p>' : ''}
+    <div class="stack end"><button class="plain" data-act="name-modele">${icon('pencil')}Renommer</button><button class="quiet" data-act="del-modele">Supprimer cette séance type</button></div>`;
 }
 
 const visible = () => [...db.exos.values()].filter((e) => !e.off);
@@ -217,20 +247,33 @@ function settingsView() {
       <button class="row" role="switch" data-act="sound" aria-checked="${settings.sound}"><span><strong>Son à la fin du repos</strong><small>L’iPhone ne doit pas être en silencieux.</small></span><i class="switch"></i></button>
       <button class="row" role="switch" data-act="dark" aria-checked="${settings.dark}"><span><strong>Mode sombre</strong></span><i class="switch"></i></button></div></section>
     <section class="block"><h2>Sauvegarde</h2>
-      <p class="hint">Tes données sont seulement sur ce téléphone : ${plural(db.clients.length, 'client')}, ${plural(db.seances.length, 'séance')}. ${settings.exported ? `Dernière sauvegarde le ${new Date(settings.exported).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}.` : 'Aucune sauvegarde pour l’instant.'}</p>
+      <p class="hint">Tes données sont seulement sur ce téléphone : ${plural(db.clients.length, 'client')}, ${plural(db.seances.length, 'séance')}${db.modeles.length ? `, ${plural(db.modeles.length, 'séance type', 'séances types')}` : ''}. ${settings.exported ? `Dernière sauvegarde le ${new Date(settings.exported).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}.` : 'Aucune sauvegarde pour l’instant.'}</p>
       <div class="stack"><button class="main" data-act="export">${icon('export-variant')}Sauvegarder</button>
       <label class="plain">Importer un fichier<input type="file" class="sr" data-change="import" accept=".json,application/json"></label></div></section>`;
 }
 
 /* ---------- Choix d'un exercice ---------- */
-let picking = null; // { c, s, title, done }
-function pick({ c = null, s = null, title = 'Choisir un exercice' }) {
+let picking = null; // { c, s, into, ok, query }. `into` : la séance type à remplir, on peut alors en choisir plusieurs à la suite.
+function pick({ c = null, s = null, into = null, title = 'Choisir un exercice' }) {
   return new Promise((ok) => {
-    picking = { c, s, ok, query: '' };
+    picking = { c, s, into, ok, query: '' };
     const d = $('#picker');
+    d.setAttribute('aria-label', title);
     d.innerHTML = `<div><header class="head"><button class="icon-btn" data-act="pick-close" aria-label="Fermer">${icon('close')}</button><h1>${esc(title)}</h1></header>
-      <label class="searchbox">${icon('magnify')}<input type="search" data-input="pick" placeholder="Bench, tir vers, curl…" aria-label="Chercher un exercice" autocomplete="off" enterkeyhint="search"></label><div id="picks"></div></div>`;
+      <label class="searchbox">${icon('magnify')}<input type="search" data-input="pick" placeholder="Bench, tir vers, curl…" aria-label="Chercher un exercice" autocomplete="off" enterkeyhint="search"></label><div id="picks"></div>${into ? '<div class="pickbar"><button class="main" data-act="pick-close"></button></div>' : ''}</div>`;
     paintPicks();
+    d.oncancel = () => closePick(null);
+    d.showModal();
+    d.scrollTop = 0;
+  });
+}
+// Même fenêtre, pour choisir une séance type.
+function pickModele(title) {
+  return new Promise((ok) => {
+    picking = { ok, query: '' };
+    const d = $('#picker');
+    d.setAttribute('aria-label', title);
+    d.innerHTML = `<div><header class="head"><button class="icon-btn" data-act="pick-close" aria-label="Fermer">${icon('close')}</button><h1>${esc(title)}</h1></header>${modeleRows('picked-modele')}</div>`;
     d.oncancel = () => closePick(null);
     d.showModal();
     d.scrollTop = 0;
@@ -243,10 +286,12 @@ function closePick(id) {
   p?.ok(id);
 }
 function paintPicks() {
-  const { c, s, query } = picking;
+  const { c, s, into, query } = picking;
+  const bar = $('.pickbar button');
+  if (bar) bar.textContent = into.items.length ? `Terminé (${into.items.length})` : 'Terminé';
   const row = (e) => {
     const last = c && s ? core.lastPerf(pastOf(s, e.id)) : null;
-    return `<button class="row" data-act="picked" data-id="${e.id}"><span><strong>${esc(e.name)}</strong>${last ? chips(last.item.sets, e.unit) : ''}</span>${c && e.id in c.avoid ? '<em class="tag">À éviter</em>' : s?.items.some((i) => i.exo === e.id) ? '<small>Déjà ajouté</small>' : ''}</button>`;
+    return `<button class="row" data-act="picked" data-id="${e.id}"><span><strong>${esc(e.name)}</strong>${last ? chips(last.item.sets, e.unit) : ''}</span>${c && e.id in c.avoid ? '<em class="tag">À éviter</em>' : (s ?? into)?.items.some((i) => i.exo === e.id) ? `<small class="${into ? 'in' : ''}">${into ? 'Ajouté' : 'Déjà ajouté'}</small>` : ''}</button>`;
   };
   if (query.trim()) {
     const found = core.search(visible(), query);
@@ -334,6 +379,7 @@ async function keep(t) {
   const s = seance();
   const kind = t.dataset.save;
   const v = t.value.trim();
+  if (kind === 'plan') modele().items[+t.dataset.n].plan = v;
   if (kind === 'note') item().note = v;
   if (kind === 'seance') s.note = v;
   if (kind === 'recap') {
@@ -345,7 +391,7 @@ async function keep(t) {
   const tag = $(`[data-saved="${kind}"]`);
   tag.textContent = 'Enregistrement…';
   clearTimeout(savedTimer);
-  await save();
+  await (kind === 'plan' ? put('modeles', modele()) : save());
   clearTimeout(savedTimer);
   savedTimer = setTimeout(() => { tag.textContent = state.broken ? 'Pas enregistré. Ferme l’appli puis rouvre-la depuis son icône.' : 'Enregistré'; }, 250);
 }
@@ -385,6 +431,33 @@ async function addExo() {
   go('live');
 }
 
+// Copie une séance type dans la séance du client. La séance type, elle, ne change pas.
+async function useModele(c, s) {
+  if (!db.modeles.length) {
+    const ok = await ask({ title: 'Pas encore de séance type', text: 'Crée la première : tu pourras la réutiliser avec tous tes clients.', buttons: [['ok', 'Créer une séance type', 'main']] });
+    return ok ? ACTS['new-modele']() : undefined;
+  }
+  const m = modele(await pickModele(`Pour ${c.name}`));
+  if (!m) return;
+  if (!m.items.length) return toast(`« ${m.name} » n’a pas encore d’exercice.`);
+  let items = m.items.filter((i) => !s?.items.some((x) => x.exo === i.exo));
+  if (!items.length) return toast('Tous ces exercices sont déjà dans la séance.');
+  const bad = items.filter((i) => i.exo in c.avoid);
+  if (bad.length) {
+    const one = bad.length === 1;
+    const text = bad.map((i) => `${exo(i.exo).name}${c.avoid[i.exo] ? ` (${c.avoid[i.exo]})` : ''}`).join(', ');
+    const choice = await ask({ title: `À éviter pour ${c.name}`, text: `Dans « ${m.name} » : ${text}.`, buttons: [['without', one ? 'L’enlever de la séance' : 'Les enlever de la séance', 'main'], ['ok', one ? 'Le garder quand même' : 'Les garder quand même']] });
+    if (!choice) return;
+    if (choice === 'without') items = items.filter((i) => !bad.includes(i));
+    if (!items.length) return toast('Il ne reste aucun exercice à ajouter.');
+  }
+  items = items.map((i) => ({ exo: i.exo, sets: [], note: '', plan: i.plan }));
+  if (!s) return begin(c, items);
+  s.items.push(...items);
+  await put('seances', s);
+  enter(s);
+}
+
 /* ---------- Sauvegarde ---------- */
 async function exportAll() {
   const file = new File([JSON.stringify(core.backup(db))], `seance-sauvegarde-${core.ymd()}.json`, { type: 'application/json' });
@@ -404,9 +477,9 @@ async function exportAll() {
 async function importFile(file) {
   try {
     const plan = core.planImport(db, core.readBackup(await file.text()));
-    for (const store of ['exos', 'clients', 'seances']) await put(store, plan[store], { stamp: false });
+    for (const store of ['exos', 'clients', 'seances', 'modeles']) await put(store, plan[store], { stamp: false });
     for (const e of plan.exos) for (const id of e.merged) db.exos.delete(id);
-    toast(plan.clients.length + plan.seances.length + plan.exos.length ? `Importé : ${plural(plan.clients.length, 'client')}, ${plural(plan.seances.length, 'séance')}` : 'Tout ce fichier est déjà dans l’appli');
+    toast(plan.clients.length + plan.seances.length + plan.exos.length + plan.modeles.length ? `Importé : ${plural(plan.clients.length, 'client')}, ${plural(plan.seances.length, 'séance')}${plan.modeles.length ? `, ${plural(plan.modeles.length, 'séance type', 'séances types')}` : ''}` : 'Tout ce fichier est déjà dans l’appli');
   } catch (e) { toast(`Import impossible : ${e.message}.`, 6000); }
   render();
 }
@@ -416,6 +489,7 @@ let lastTap = 0;
 const ACTS = {
   home: () => go('home'),
   exos: () => go('exos'),
+  modeles: () => go('modeles'),
   client: ({ id }) => go('client', { client: id }),
   'to-client': () => go('client'),
   open: ({ id }) => go('done', { seance: id }),
@@ -480,7 +554,7 @@ const ACTS = {
   redo() {
     const open = seancesOf(at.client).find((s) => !s.end);
     if (open) { toast('Une séance est déjà en cours avec ce client.'); return enter(open); }
-    return begin(client(), seance().items.map((i) => ({ exo: i.exo, sets: [], note: '' })));
+    return begin(client(), seance().items.map((i) => ({ exo: i.exo, sets: [], note: '', plan: i.plan ?? '' })));
   },
   fix: () => enter(seance()),
   switch({ n }) { select(+n); go('live'); },
@@ -577,9 +651,65 @@ const ACTS = {
     go('client');
   },
 
+  'use-modele'() {
+    const s = at.view === 'live' ? seance() : seancesOf(at.client).find((x) => !x.end);
+    return useModele(client(), s);
+  },
+  modele: ({ id }) => go('modele', { modele: id }),
+  async 'new-modele'() {
+    const name = await ask({ title: 'Nouvelle séance type', input: { label: 'Nom', placeholder: 'Full body A, Haut du corps…' }, buttons: [['ok', 'Créer', 'main']] });
+    if (!name) return;
+    const m = { id: core.uid('m'), name, items: [] };
+    await put('modeles', m);
+    go('modele', { modele: m.id });
+    return ACTS['fill-modele']();
+  },
+  async 'to-modele'() {
+    const from = seance();
+    const name = await ask({ title: 'En faire une séance type', text: 'Les exercices et le nombre de reps sont copiés, pas les charges ni tes remarques.', input: { label: 'Nom', placeholder: 'Full body A, Haut du corps…' }, buttons: [['ok', 'Créer', 'main']] });
+    if (!name) return;
+    const m = { id: core.uid('m'), name, items: from.items.map((i) => ({ exo: i.exo, plan: i.plan || core.planText(i.sets, exo(i.exo).unit) })) };
+    await put('modeles', m);
+    go('modele', { modele: m.id });
+    toast('Séance type créée');
+  },
+  async 'fill-modele'() { await pick({ into: modele(), title: 'Ajouter des exercices' }); render(); },
+  async 'name-modele'() {
+    const name = await ask({ title: 'Renommer', input: { label: 'Nom', value: modele().name } });
+    if (name) { modele().name = name; await put('modeles', modele()); render(); }
+  },
+  async 'del-modele'() {
+    if (!(await ask({ title: `Supprimer « ${modele().name} » ?`, text: 'Les séances déjà faites avec tes clients ne changent pas.', buttons: [['ok', 'Supprimer', 'main']] }))) return;
+    await remove('modeles', at.modele);
+    go('modeles');
+  },
+  async move({ n, d }) {
+    const { items } = modele();
+    items.splice(+n + +d, 0, ...items.splice(+n, 1));
+    render();
+    await put('modeles', modele());
+  },
+  async pull({ n }) {
+    const i = modele().items[+n];
+    if (i.plan && !(await ask({ title: 'Retirer cet exercice ?', text: `${exo(i.exo).name} : ${i.plan}`, buttons: [['ok', 'Retirer', 'main']] }))) return;
+    modele().items = modele().items.filter((x) => x !== i);
+    render();
+    await put('modeles', modele());
+  },
+
   'pick-close': () => closePick(null),
-  picked: ({ id }) => closePick(id),
-  async 'pick-new'() { closePick(await createExo(picking.query)); },
+  'picked-modele': ({ id }) => closePick(id),
+  async picked({ id }) {
+    const m = picking.into;
+    if (!m) return closePick(id);
+    const n = m.items.findIndex((i) => i.exo === id);
+    if (n < 0) m.items.push({ exo: id, plan: '' });
+    else if (!m.items[n].plan) m.items.splice(n, 1); // touché par erreur
+    if (picking.query) { picking.query = ''; $('#picker input').value = ''; $('#picker').scrollTop = 0; }
+    paintPicks();
+    await put('modeles', m);
+  },
+  async 'pick-new'() { const id = await createExo(picking.query); return ACTS.picked({ id }); },
 
   exo: ({ id }) => go('exo', { exo: id }),
   async 'new-exo'() {
@@ -606,6 +736,7 @@ const ACTS = {
     await put('exos', m.exo);
     await put('clients', m.clients);
     await put('seances', m.seances);
+    await put('modeles', m.modeles);
     await remove('exos', from);
     go('exo', { exo: into });
     toast('C’est réuni');

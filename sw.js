@@ -1,5 +1,5 @@
 // Appli disponible sans réseau. VERSION est mise à jour par « npm run stamp ».
-const VERSION = 'aeedf6c386';
+const VERSION = '6c283a2c0e';
 const SHELL = `seance-${VERSION}`;
 const FILES = [
   './', 'manifest.webmanifest', 'css/app.css',
